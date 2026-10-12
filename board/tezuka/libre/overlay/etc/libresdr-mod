@@ -1,3 +1,4 @@
 EA3HMJ-mod 4 (Tezuka base)
+Variante: full
 Base: Tezuka (F5OEO) + maia-hdl rama ea3hmj
-Cambios: LEDs 10MHz/PPS; marcas PPS + contador de muestras + n. de PPS en el stream (trama 32, reg 0xBC bit 16); contador PPS en reg 0xB8; libre_clock_sync 2.0; servicios no usados desactivados; sin disco ni audio USB
+Cambios: LEDs 10MHz/PPS; marcas PPS + contador de muestras + n. de PPS en el stream (trama 32, reg 0xBC bit 16); contador PPS en reg 0xB8; libre_clock_sync 2.0

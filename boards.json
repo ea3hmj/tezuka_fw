@@ -4,6 +4,7 @@
   {"board": "e200",               "defconfig": "e200_maiasdr_defconfig"},
   {"board": "e310",               "defconfig": "e310_maiasdr_defconfig"},
   {"board": "libre",              "defconfig": "libre_maiasdr_defconfig"},
+  {"board": "libre-min",          "defconfig": "libre_ea3hmj_minimal_defconfig"},
   {"board": "fishball",           "defconfig": "fishball_maiasdr_defconfig"},
   {"board": "fishball7020",       "defconfig": "fishball_maiasdr_7020_defconfig"},
   {"board": "fishball_mini_7010", "defconfig": "fishball_mini_defconfig",      "artifact": "fishball"},
