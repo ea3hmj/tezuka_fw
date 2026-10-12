@@ -1,0 +1,3 @@
+EA3HMJ-mod 2 (Tezuka base)
+Base: Tezuka (F5OEO) + maia-hdl rama ea3hmj
+Cambios: LEDs 10MHz/PPS segun caja; modulo libre_clock_sync 2.0 (IIO)

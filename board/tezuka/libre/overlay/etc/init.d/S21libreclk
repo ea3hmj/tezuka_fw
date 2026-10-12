@@ -1,0 +1,19 @@
+#!/bin/sh
+#
+# EA3HMJ: load libre_clock_sync (IIO "libre-clock-sync") before iiod (S23udc)
+#
+case "$1" in
+  start)
+	head -n1 /etc/libresdr-mod > /dev/kmsg 2>/dev/null
+	printf "Loading libre_clock_sync: "
+	modprobe libre_clock_sync 2>/dev/null || \
+	  insmod $(find /lib/modules/"$(uname -r)" -name libre_clock_sync.ko | head -n1)
+	[ $? = 0 ] && echo "OK" || echo "FAIL"
+	;;
+  stop|restart|reload)
+	;;
+  *)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+esac
+exit 0

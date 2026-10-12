@@ -1,0 +1,6 @@
+config BR2_PACKAGE_LIBRE_CLOCK_SYNC
+	bool "libre_clock_sync (EA3HMJ)"
+	depends on BR2_LINUX_KERNEL
+	help
+	  IIO device "libre-clock-sync" exposing the LibreSDR VCTCXO
+	  10 MHz/PPS lock state (status, locked, tuning, freq_error, ...).
