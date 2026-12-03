@@ -1,0 +1,48 @@
+#!/bin/sh
+#
+# EA3HMJ: segundo maia-httpd para RX2 de la LibreSDR (segunda instancia
+# del IP Maia). Web en http://libresdr.local:8001 (solo HTTP; el HTTPS
+# es del de RX1). LO y tasa son comunes con RX1: cambialos desde RX1.
+#
+
+DEV=/dev/maia-sdr-spectrometer-rx2
+PID=/var/run/maia-httpd-rx2.pid
+
+case "$1" in
+    start)
+        if grep -q dma_test_skip /proc/cmdline; then
+            exit 0
+        fi
+        printf "Starting maia-httpd RX2: "
+        if [ ! -e "$DEV" ]; then
+            echo "SKIP (no hay $DEV)"
+            exit 0
+        fi
+        # S60maia-httpd descomprime el binario; por si acaso
+        if [ -f /usr/bin/maia-httpd.xz ]; then
+            xz -d /usr/bin/maia-httpd.xz
+        fi
+        cd /root || exit
+        start-stop-daemon -S -b -q -m -p $PID -x /usr/bin/maia-httpd -- \
+            --listen 0.0.0.0:8001 --suffix -rx2 --rx-channel 1
+        cd - > /dev/null || exit
+        echo "OK"
+        ;;
+    stop)
+        printf "Stopping maia-httpd RX2: "
+        if start-stop-daemon -K -q -p $PID 2>/dev/null; then
+            echo "OK"
+        else
+            echo "FAIL"
+        fi
+        ;;
+    restart|reload)
+        $0 stop
+        $0 start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+esac
+
+exit $?

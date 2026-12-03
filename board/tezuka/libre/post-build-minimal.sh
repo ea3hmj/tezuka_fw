@@ -7,7 +7,7 @@
 set -eu
 mkdir -p "$1/etc/init.d.disabled"
 for s in S95bgcript S96plutostream S50mosquitto S50maia-kmod S50maia-sdr-certificates \
-         S60maia-httpd S50gpsd S51wireguard S60nfs S91nfs-mount S30rpcbind \
+         S60maia-httpd S61maia-httpd-rx2 S50gpsd S51wireguard S60nfs S91nfs-mount S30rpcbind \
          S61classifier S59bandplan S45msd; do
 	if [ -e "$1/etc/init.d/$s" ]; then
 		mv -f "$1/etc/init.d/$s" "$1/etc/init.d.disabled/"

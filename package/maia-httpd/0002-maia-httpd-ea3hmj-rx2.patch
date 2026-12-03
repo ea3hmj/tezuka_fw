@@ -1,0 +1,212 @@
+From af19a157f4d56bb46844932feaec518d8b4a8d60 Mon Sep 17 00:00:00 2001
+From: EA3HMJ <ea3hmj@gmail.com>
+Date: Thu, 3 Dec 2026 11:06:31 +0100
+Subject: [PATCH] maia-httpd: segunda instancia para RX2 de la LibreSDR
+ (--suffix, --rx-channel)
+
+---
+ maia-httpd/src/app.rs             |  2 ++
+ maia-httpd/src/args.rs            |  9 +++++++
+ maia-httpd/src/fpga.rs            | 12 +++++----
+ maia-httpd/src/httpd/recording.rs | 14 +++++++----
+ maia-httpd/src/iio.rs             | 10 ++++++--
+ maia-httpd/src/instance.rs        | 42 +++++++++++++++++++++++++++++++
+ maia-httpd/src/lib.rs             |  1 +
+ 7 files changed, 78 insertions(+), 12 deletions(-)
+ create mode 100644 maia-httpd/src/instance.rs
+
+diff --git a/maia-httpd/src/app.rs b/maia-httpd/src/app.rs
+index 559acdc..1f40374 100644
+--- a/maia-httpd/src/app.rs
++++ b/maia-httpd/src/app.rs
+@@ -31,6 +31,8 @@ impl App {
+     /// Creates a new application.
+     #[tracing::instrument(name = "App::new", level = "debug")]
+     pub async fn new(args: &Args) -> Result<App> {
++        // EA3HMJ: instancia (RX1 / RX2) antes de abrir ningun dispositivo
++        crate::instance::set(&args.suffix, args.rx_channel);
+         // Initialize and build application state
+         let (ip_core, interrupt_handler) = IpCore::take().await?;
+         let ip_core = std::sync::Mutex::new(ip_core);
+diff --git a/maia-httpd/src/args.rs b/maia-httpd/src/args.rs
+index 9f44550..ab1dbdc 100644
+--- a/maia-httpd/src/args.rs
++++ b/maia-httpd/src/args.rs
+@@ -34,6 +34,13 @@ pub struct Args {
+     /// option is provided.
+     #[clap(long)]
+     pub ca_cert: Option<PathBuf>,
++    /// EA3HMJ: sufijo de los dispositivos Maia (p. ej. "-rx2" para la segunda
++    /// instancia del IP en la LibreSDR). Vacio = Maia original (RX1).
++    #[clap(long, default_value = "", allow_hyphen_values = true)]
++    pub suffix: String,
++    /// EA3HMJ: canal RX del AD9361 para ganancia y AGC (0 = RX1, 1 = RX2).
++    #[clap(long, default_value_t = 0)]
++    pub rx_channel: u8,
+ }
+ 
+ #[cfg(feature = "uclibc")]
+@@ -45,6 +52,8 @@ impl Default for Args {
+             ssl_cert: None,
+             ssl_key: None,
+             ca_cert: None,
++            suffix: String::new(),
++            rx_channel: 0,
+         }
+     }
+ }
+diff --git a/maia-httpd/src/fpga.rs b/maia-httpd/src/fpga.rs
+index bc5912b..f1249c9 100644
+--- a/maia-httpd/src/fpga.rs
++++ b/maia-httpd/src/fpga.rs
+@@ -229,17 +229,19 @@ impl IpCore {
+     /// On success, the `IpCore` and the corresponding [`InterruptHandler`] are
+     /// returned.
+     pub async fn take() -> Result<(IpCore, InterruptHandler)> {
+-        let uio = Uio::from_name("maia-sdr")
++        let uio_name = crate::instance::dev("maia-sdr");
++        let uio = Uio::from_name(&uio_name)
+             .await
+-            .context("failed to open maia-sdr UIO")?;
++            .with_context(|| format!("failed to open {uio_name} UIO"))?;
+         let mapping = uio
+             .map_mapping(0)
+             .await
+-            .context("failed to map maia-sdr UIO")?;
++            .with_context(|| format!("failed to map {uio_name} UIO"))?;
+         let phys_addr = uio.map_addr(0).await?;
+-        let spectrometer = Dma::new("maia-sdr-spectrometer")
++        let dma_name = crate::instance::dev("maia-sdr-spectrometer");
++        let spectrometer = Dma::new(&dma_name)
+             .await
+-            .context("failed to open maia-sdr-spectrometer DMA buffer")?;
++            .with_context(|| format!("failed to open {dma_name} DMA buffer"))?;
+         let interrupt_registers = Registers(mapping.clone());
+         let mut ip_core = IpCore {
+             registers: Registers(mapping),
+diff --git a/maia-httpd/src/httpd/recording.rs b/maia-httpd/src/httpd/recording.rs
+index 3041c93..0802bb9 100644
+--- a/maia-httpd/src/httpd/recording.rs
++++ b/maia-httpd/src/httpd/recording.rs
+@@ -499,7 +499,10 @@ unsafe impl Sync for RecordingBuffer {}
+ impl RecordingBuffer {
+     async fn new() -> Result<RecordingBuffer> {
+         let size = usize::from_str_radix(
+-            fs::read_to_string("/sys/class/maia-sdr/maia-sdr-recording/device/recording_size")
++            fs::read_to_string(format!(
++                "/sys/class/maia-sdr/{}/device/recording_size",
++                crate::instance::dev("maia-sdr-recording")
++            ))
+                 .await?
+                 .trim_end()
+                 .trim_start_matches("0x"),
+@@ -507,7 +510,7 @@ impl RecordingBuffer {
+         )?;
+         let mem = fs::OpenOptions::new()
+             .read(true)
+-            .open("/dev/maia-sdr-recording")
++            .open(format!("/dev/{}", crate::instance::dev("maia-sdr-recording")))
+             .await?;
+         // mmap()'ing the buffer can be quite expensive, because the cache is invalidated.
+         // We run it with spawn_blocking.
+@@ -613,9 +616,10 @@ impl RecordingBufferInfo {
+         ip_core: &std::sync::Mutex<IpCore>,
+     ) -> Result<RecordingBufferInfo> {
+         let base_address = usize::from_str_radix(
+-            fs::read_to_string(
+-                "/sys/class/maia-sdr/maia-sdr-recording/device/recording_base_address",
+-            )
++            fs::read_to_string(format!(
++                "/sys/class/maia-sdr/{}/device/recording_base_address",
++                crate::instance::dev("maia-sdr-recording")
++            ))
+             .await?
+             .trim_end()
+             .trim_start_matches("0x"),
+diff --git a/maia-httpd/src/iio.rs b/maia-httpd/src/iio.rs
+index 0557bab..730cad7 100644
+--- a/maia-httpd/src/iio.rs
++++ b/maia-httpd/src/iio.rs
+@@ -86,11 +86,17 @@ impl Ad9361 {
+     iio_getset!(tx_rf_bandwidth, "out_voltage_rf_bandwidth", u32, u32);
+     iio_getset!(rx_lo_frequency, "out_altvoltage0_RX_LO_frequency", u64, u64);
+     iio_getset!(tx_lo_frequency, "out_altvoltage1_TX_LO_frequency", u64, u64);
+-    iio_getset!(rx_gain, "in_voltage0_hardwaregain", Dbf64, f64);
++    // EA3HMJ: ganancia y AGC del canal RX de la instancia (RX1 = voltage0)
++    iio_getset!(
++        rx_gain,
++        crate::instance::rx_attr("hardwaregain"),
++        Dbf64,
++        f64
++    );
+     iio_getset!(tx_gain, "out_voltage0_hardwaregain", Dbf64, f64);
+     iio_getset!(
+         rx_gain_mode,
+-        "in_voltage0_gain_control_mode",
++        crate::instance::rx_attr("gain_control_mode"),
+         Ad9361GainMode,
+         Ad9361GainMode
+     );
+diff --git a/maia-httpd/src/instance.rs b/maia-httpd/src/instance.rs
+new file mode 100644
+index 0000000..538c71c
+--- /dev/null
++++ b/maia-httpd/src/instance.rs
+@@ -0,0 +1,42 @@
++//! EA3HMJ: instancia de maia-httpd (LibreSDR con dos Maia, RX1 y RX2).
++//!
++//! Con `--suffix -rx2 --rx-channel 1` el servidor usa los dispositivos de la
++//! segunda instancia del IP (UIO `maia-sdr-rx2`, `/dev/maia-sdr-spectrometer-rx2`,
++//! `/dev/maia-sdr-recording-rx2`) y la ganancia de RX2 del AD9361
++//! (`in_voltage1_*`). Sin opciones, todo queda como en el Maia original.
++
++use std::sync::OnceLock;
++
++/// Configuracion de la instancia.
++#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
++pub struct Instance {
++    /// Sufijo de los nombres de dispositivo (vacio = RX1).
++    pub suffix: String,
++    /// Canal RX del AD9361 para ganancia y AGC (0 = RX1, 1 = RX2).
++    pub rx_channel: u8,
++}
++
++static INSTANCE: OnceLock<Instance> = OnceLock::new();
++
++/// Fija la instancia (solo tiene efecto la primera vez).
++pub fn set(suffix: &str, rx_channel: u8) {
++    let _ = INSTANCE.set(Instance {
++        suffix: suffix.to_string(),
++        rx_channel,
++    });
++}
++
++/// Devuelve la instancia (por defecto RX1).
++pub fn get() -> &'static Instance {
++    INSTANCE.get_or_init(Instance::default)
++}
++
++/// Nombre de dispositivo con el sufijo de la instancia.
++pub fn dev(base: &str) -> String {
++    format!("{}{}", base, get().suffix)
++}
++
++/// Nombre de atributo IIO de RX con el canal de la instancia.
++pub fn rx_attr(name: &str) -> String {
++    format!("in_voltage{}_{}", get().rx_channel, name)
++}
+diff --git a/maia-httpd/src/lib.rs b/maia-httpd/src/lib.rs
+index 2985272..76f65b7 100644
+--- a/maia-httpd/src/lib.rs
++++ b/maia-httpd/src/lib.rs
+@@ -12,6 +12,7 @@ pub mod ddc;
+ pub mod fpga;
+ pub mod httpd;
+ pub mod iio;
++pub mod instance;
+ pub mod rxbuffer;
+ pub mod sigmf;
+ pub mod spectrometer;
+-- 
+2.43.0
+

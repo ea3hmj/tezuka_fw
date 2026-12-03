@@ -35,7 +35,7 @@
 #include <linux/iio/sysfs.h>
 
 #define LCS_VERSION	"2.0"
-#define LCS_MOD_TAG	"EA3HMJ-mod 4 (libre_clock_sync " LCS_VERSION ")"
+#define LCS_MOD_TAG	"EA3HMJ-mod 5 (libre_clock_sync " LCS_VERSION ")"
 
 enum lcs_variant { LCS_X0426, LCS_TEZUKA };
 
